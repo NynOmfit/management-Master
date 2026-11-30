@@ -1,0 +1,191 @@
+// Management Master — Phase 1 database schema
+// Money is stored in paise (1 rupee = 100 paise) as integers to avoid rounding errors.
+// Calendar dates use the DATE type and are always interpreted in Indian time (IST).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// The connection URL lives in prisma.config.ts (DATABASE_URL)
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+enum Language {
+  mr
+  hi
+  en
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id                String   @id @default(cuid())
+  name              String
+  phone             String   @unique
+  role              Role     @default(STAFF)
+  preferredLanguage Language @default(mr)
+  active            Boolean  @default(true)
+  /// bcrypt hash of the 4-digit PIN (staff) or password (admin)
+  secretHash        String
+  failedLogins      Int      @default(0)
+  lockedUntil       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  sessions            Session[]
+  tasks               Task[]             @relation("TaskAssignee")
+  tasksCreated        Task[]             @relation("TaskCreator")
+  money               MoneyTransaction[] @relation("MoneyUser")
+  moneyCreated        MoneyTransaction[] @relation("MoneyCreator")
+  attendance          Attendance[]       @relation("AttendanceUser")
+  attendanceMarked    Attendance[]       @relation("AttendanceMarker")
+  leaves              Leave[]            @relation("LeaveUser")
+  leavesDecided       Leave[]            @relation("LeaveApprover")
+  overtime            Overtime[]         @relation("OvertimeUser")
+  overtimeCreated     Overtime[]         @relation("OvertimeCreator")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  /// SHA-256 of the random token stored in the browser cookie
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Task {
+  id             String     @id @default(cuid())
+  title          String
+  description    String?
+  titleEn        String?
+  descriptionEn  String?
+  titleMr        String?
+  descriptionMr  String?
+  titleHi        String?
+  descriptionHi  String?
+  assignedUserId String
+  targetDate     DateTime   @db.Date
+  status         TaskStatus @default(PENDING)
+  createdById    String
+  /// Client-generated id; stops a double tap from creating the task twice
+  requestId      String?    @unique
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  assignedUser User @relation("TaskAssignee", fields: [assignedUserId], references: [id])
+  createdBy    User @relation("TaskCreator", fields: [createdById], references: [id])
+
+  @@index([assignedUserId, status])
+  @@index([assignedUserId, targetDate, createdAt])
+  @@index([targetDate])
+  @@index([status])
+}
+
+model MoneyTransaction {
+  id              String   @id @default(cuid())
+  userId          String
+  /// paise
+  amountGiven     Int
+  /// paise
+  amountSpent     Int      @default(0)
+  /// paise, always amountGiven - amountSpent (also enforced by a database CHECK)
+  remainingAmount Int
+  reason          String
+  date            DateTime @db.Date
+  /// "HH:mm", 24-hour, IST
+  time            String
+  notes           String?
+  createdById     String
+  requestId       String?  @unique
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user      User @relation("MoneyUser", fields: [userId], references: [id])
+  createdBy User @relation("MoneyCreator", fields: [createdById], references: [id])
+
+  @@index([userId, date])
+  @@index([date, time, createdAt])
+}
+
+model Attendance {
+  id         String           @id @default(cuid())
+  userId     String
+  date       DateTime         @db.Date
+  status     AttendanceStatus @default(PRESENT)
+  markedAt   DateTime         @default(now())
+  /// who saved the record (the staff member or the admin correcting it)
+  markedById String
+
+  user     User @relation("AttendanceUser", fields: [userId], references: [id])
+  markedBy User @relation("AttendanceMarker", fields: [markedById], references: [id])
+
+  @@unique([userId, date])
+  @@index([date])
+}
+
+model Leave {
+  id           String      @id @default(cuid())
+  userId       String
+  leaveDate    DateTime    @db.Date
+  reason       String
+  status       LeaveStatus @default(PENDING)
+  createdAt    DateTime    @default(now())
+  approvedById String?
+  approvedAt   DateTime?
+
+  user       User  @relation("LeaveUser", fields: [userId], references: [id])
+  approvedBy User? @relation("LeaveApprover", fields: [approvedById], references: [id])
+
+  @@unique([userId, leaveDate])
+  @@index([status])
+  @@index([leaveDate, status])
+}
+
+model Overtime {
+  id           String   @id @default(cuid())
+  userId       String
+  date         DateTime @db.Date
+  /// "HH:mm"
+  startTime    String
+  /// "HH:mm"
+  endTime      String
+  /// total overtime in minutes (shown to people as hours)
+  totalMinutes Int
+  reason       String
+  notes        String?
+  createdById  String
+  requestId    String?  @unique
+  createdAt    DateTime @default(now())
+
+  user      User @relation("OvertimeUser", fields: [userId], references: [id])
+  createdBy User @relation("OvertimeCreator", fields: [createdById], references: [id])
+
+  @@index([userId, date])
+  @@index([date, startTime])
+}
