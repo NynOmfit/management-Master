@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 // First, cheap gate: no session cookie → login page.
 // The real checks (valid session, admin vs staff, record ownership) happen on the server
 // in every page and every action — never only here.
-const PUBLIC = ["/login"];
+const PUBLIC = ["/login", "/avatar", "/api/avatar"];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
